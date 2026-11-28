@@ -1,6 +1,12 @@
 import { Product } from '../types/furniture';
 
-export const DUKAN_PRODUCTS: Product[] = [
+type DukanSeedProduct = Omit<Product, 'categoryId' | 'isActive'> & {
+  category: string;
+  inStock: boolean;
+  featured: boolean;
+};
+
+export const DUKAN_PRODUCTS: DukanSeedProduct[] = [
   {
     id: 'dukan-item-1',
     itemNumber: 1,
