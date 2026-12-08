@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
+import { PayloadTooLargeError, readLimitedJsonBody } from './requestBody.js';
 
 // ==========================================
 // 1. واجهة البيئة (Environment Variables)
@@ -29,6 +30,7 @@ const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
 const DEFAULT_OPENROUTER_MODEL = 'openrouter/free';
 
 const MAX_MESSAGE_LENGTH = 700;
+const MAX_REQUEST_BODY_BYTES = 128 * 1024;
 const MAX_HISTORY_MESSAGES = 6;
 const AI_TIMEOUT_MS = 15000; // وقت الانتظار لكل مزود على حدة
 const GLOBAL_TIMEOUT_MS = 25000; // وقت الانتظار الإجمالي للطلب بالكامل
@@ -830,8 +832,28 @@ export default {
         }
       }
 
-      // 2. استقبال البيانات والتحقق منها
-      const body = await request.json() as { message?: unknown; history?: unknown; products?: unknown; categories?: unknown };
+      // 2. استقبال حمولة JSON محدودة الحجم والتحقق منها
+      const contentType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+      if (contentType !== 'application/json') {
+        return json({ success: false, message: 'نوع محتوى الطلب غير مدعوم.' }, 415);
+      }
+
+      let parsedBody: unknown;
+      try {
+        parsedBody = await readLimitedJsonBody(request, MAX_REQUEST_BODY_BYTES);
+      } catch (error) {
+        if (error instanceof PayloadTooLargeError) {
+          return json({ success: false, message: 'حجم الطلب أكبر من الحد المسموح.' }, 413);
+        }
+        if (error instanceof SyntaxError || error instanceof TypeError) {
+          return json({ success: false, message: 'بيانات الطلب غير صالحة.' }, 400);
+        }
+        throw error;
+      }
+      if (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody)) {
+        return json({ success: false, message: 'بيانات الطلب غير صالحة.' }, 400);
+      }
+      const body = parsedBody as { message?: unknown; history?: unknown; products?: unknown; categories?: unknown };
       
       if (typeof body.message !== 'string') {
         return json({ success: false, message: 'اكتب سؤالك أولاً.' }, 400);

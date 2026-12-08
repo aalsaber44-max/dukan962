@@ -1,25 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import {
   X, Plus, Trash2, Edit2, Save, Upload, Check, RefreshCw, Layers, ShoppingBag,
-  Phone, MessageCircle, Lock, KeyRound, Smartphone, Clock, MapPin, Star, Search,
+  Phone, MessageCircle, Smartphone, Clock, MapPin, Star, Search,
   Download, DollarSign, Bell, BarChart3, Crown, Lightbulb, Camera,
 } from 'lucide-react';
 import { Product, ProductColor, Order, Category, ProductAttribute } from '../types/furniture';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
+import { getIdTokenResult, onAuthStateChanged } from 'firebase/auth';
 import { collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, increment, deleteField, runTransaction } from 'firebase/firestore'; 
 import { CategoryManager } from '../CategoryManager'; 
 import { AdminStats } from './AdminStats';
 import { StockBadge } from './StockBadge';
 import { aggregateItems, getStockState, planOrderStockChange, DEFAULT_LOW_STOCK } from '../utils/inventory';
 import { stripUndefined } from '../utils/firestoreData'; // تم حذف toUpdateData
+import { hasAdminRole } from '../utils/adminAuthorization.js';
 
 interface AdminDashboardProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-const DEFAULT_ADMIN_PASSWORD = 'Dukan962@Admin#2024!';
-const PASSWORD_STORAGE_KEY = 'dukan962_admin_password';
 const parseQty = (v: string): number | undefined => {
   const n = Math.floor(Number(v));
   return v.trim() !== '' && Number.isFinite(n) ? Math.max(0, n) : undefined;
@@ -53,7 +53,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   isOpen,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'list' | 'orders' | 'add' | 'settings' | 'categories' | 'stats'>('list');
+  const [activeTab, setActiveTab] = useState<'list' | 'orders' | 'add' | 'categories' | 'stats'>('list');
+  const [hasAdminAccess, setHasAdminAccess] = useState(false);
   const [successToast, setSuccessToast] = useState('');
   
   const [products, setProducts] = useState<Product[]>([]);
@@ -98,23 +99,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   ]);
   
   const [tempNewColorUrls, setTempNewColorUrls] = useState<Record<number, string>>({});
-  const [currentPass, setCurrentPass] = useState('');
-  const [newPass, setNewPass] = useState('');
-  const [passMsg, setPassMsg] = useState<{ text: string; error: boolean } | null>(null);
-
   const showNotification = (msg: string) => {
     setSuccessToast(msg);
     setTimeout(() => setSuccessToast(''), 3000);
   };
 
   useEffect(() => {
-    if (!localStorage.getItem(PASSWORD_STORAGE_KEY)) {
-      localStorage.setItem(PASSWORD_STORAGE_KEY, DEFAULT_ADMIN_PASSWORD);
+    if (!isOpen) {
+      setHasAdminAccess(false);
+      return;
     }
-  }, []);
+
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (!user) {
+        setHasAdminAccess(false);
+        return;
+      }
+
+      void getIdTokenResult(user).then(({ claims }) => {
+        if (active && auth.currentUser?.uid === user.uid) {
+          setHasAdminAccess(hasAdminRole(claims));
+        }
+      }).catch(() => {
+        if (active && auth.currentUser?.uid === user.uid) setHasAdminAccess(false);
+      });
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+      setHasAdminAccess(false);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !hasAdminAccess) return;
     
     const unsubscribeProducts = onSnapshot(collection(db, 'products'), (snapshot) => {
       const prods: Product[] = [];
@@ -148,9 +168,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       unsubscribeCategories();
       unsubscribeOrders();
     };
-  }, [isOpen]);
+  }, [isOpen, hasAdminAccess]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !hasAdminAccess) return null;
 
   const handlePriceChange = (id: string, price: number | string) => {
     setEditingPrices((prev) => ({ ...prev, [id]: price }));
@@ -482,28 +502,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
-    e.preventDefault();
-
-    const storedPass = localStorage.getItem(PASSWORD_STORAGE_KEY) || DEFAULT_ADMIN_PASSWORD;
-
-    if (currentPass !== storedPass) {
-      setPassMsg({ text: 'كلمة المرور الحالية غير صحيحة، حاول مرة أخرى.', error: true });
-      return;
-    }
-
-    if (!newPass || newPass.trim().length < 6) {
-      setPassMsg({ text: 'كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل.', error: true });
-      return;
-    }
-
-    localStorage.setItem(PASSWORD_STORAGE_KEY, newPass);
-    setPassMsg({ text: 'تم تحديث كلمة المرور بنجاح! استخدمها في المرة القادمة.', error: false });
-    setCurrentPass('');
-    setNewPass('');
-    showNotification('تم تحديث كلمة المرور بنجاح!');
-  };
-
   const handleMarkOrderAsRead = (firestoreId: string) => {
     if (!readOrders.includes(firestoreId)) {
       const newReadOrders = [...readOrders, firestoreId];
@@ -733,17 +731,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span>الأقسام</span>
           </button>
 
-          <button
-            onClick={() => setActiveTab('settings')}
-            className={`pb-3 text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-              activeTab === 'settings'
-                ? 'border-[#D4B06A] text-[#E8CC8A]'
-                : 'border-transparent text-[#A39A8B] hover:text-[#F3EEE4]'
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>كلمة المرور</span>
-          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-6">
@@ -1480,39 +1467,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <CategoryManager />
           )}
 
-          {activeTab === 'settings' && (
-            <div className="max-w-md mx-auto py-4 space-y-6">
-              <div className="bg-[#141210] p-6 rounded-2xl border border-white/10 space-y-4">
-                <div className="flex items-center gap-2 text-sm font-bold text-[#F3EEE4]">
-                  <Lock className="w-5 h-5 text-[#D4B06A]" />
-                  <span>تغيير كلمة مرور لوحة التحكم</span>
-                </div>
-                <p className="text-xs text-[#A39A8B]">
-                  كلمة المرور الحالية هي التي تستخدمها للدخول عند الضغط على شعار دكان 962.
-                </p>
-
-                <form onSubmit={handleChangePassword} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-bold text-[#F3EEE4] mb-1">كلمة المرور الحالية:</label>
-                    <input type="password" required value={currentPass} onChange={(e) => setCurrentPass(e.target.value)} placeholder="أدخل كلمتك الحالية" className="w-full text-xs py-2.5 px-3 bg-[#1C1815] border border-white/10 rounded-xl text-[#F3EEE4] placeholder-[#8A8173] focus:outline-none focus:border-[#D4B06A] font-mono" />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-[#F3EEE4] mb-1">كلمة المرور الجديدة:</label>
-                    <input type="password" required value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="أدخل كلمة المرور الجديدة" className="w-full text-xs py-2.5 px-3 bg-[#1C1815] border border-white/10 rounded-xl text-[#F3EEE4] placeholder-[#8A8173] focus:outline-none focus:border-[#D4B06A] font-mono" />
-                  </div>
-
-                  {passMsg && (
-                    <div className={`p-3 rounded-xl text-xs font-bold ${passMsg.error ? 'bg-rose-500/10 text-rose-400 border border-rose-500/30' : 'bg-[#7FD1A0]/10 text-[#7FD1A0] border border-[#7FD1A0]/30'}`}>
-                      {passMsg.text}
-                    </div>
-                  )}
-
-                  <button type="submit" className="w-full py-2.5 px-4 text-xs font-bold text-[#0B0A09] bg-gradient-to-b from-[#E8CC8A] to-[#D4B06A] hover:from-[#E8CC8A] hover:to-[#E8CC8A] rounded-xl transition-all cursor-pointer shadow-gold">تحديث وحفظ كلمة المرور</button>
-                </form>
-              </div>
-            </div>
-          )}
         </div>
 
         {editingProduct && (

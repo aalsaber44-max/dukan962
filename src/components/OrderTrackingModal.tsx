@@ -39,19 +39,19 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ isOpen, 
 
     setIsLoading(true);
     try {
-      // نبحث برقم الطلب فقط لتجنب مشاكل الـ Index في Firebase، ثم نتحقق من الهاتف
-      const q = query(collection(db, 'orders'), where('id', '==', orderId.trim().toUpperCase()));
+      // أرسل عاملي المطابقة إلى Firestore كي لا يصل مستند شخص آخر إلى المتصفح.
+      const q = query(
+        collection(db, 'orders'),
+        where('id', '==', orderId.trim().toUpperCase()),
+        where('phone', '==', cleanPhone),
+      );
       const snapshot = await getDocs(q);
 
       if (snapshot.empty) {
-        setError('لم نجد أي طلب بهذا الرقم. يرجى التأكد من رقم الطلب.');
+        setError('لم نجد طلباً يطابق رقم الطلب ورقم الهاتف. يرجى التأكد من البيانات.');
       } else {
         const foundOrder = snapshot.docs[0].data() as Order;
-        if (foundOrder.phone !== cleanPhone) {
-          setError('رقم الهاتف لا يطابق صاحب هذا الطلب.');
-        } else {
-          setOrder(foundOrder);
-        }
+        setOrder(foundOrder);
       }
     } catch (err) {
       console.error(err);

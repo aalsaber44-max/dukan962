@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "npm run build && npx wrangler@latest dev",
     "build": "vite build",
+    "test": "node --test tests/adminAuthorization.test.mjs tests/categoryDefaults.test.mjs tests/workerRequestBody.test.mjs",
     "start": "npx wrangler@latest dev",
     "preview": "vite preview",
     "clean": "rm -rf dist",

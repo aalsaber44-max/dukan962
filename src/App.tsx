@@ -16,6 +16,7 @@ import { AdminAuthModal } from './components/AdminAuthModal';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Product, CartItem, ProductColor, Category } from './types/furniture';
+import { defaultCategories } from './data/defaultCategories';
 import { Toast, ToastData, ToastVariant } from './components/Toast';
 import { EmptyState, ProductSkeletonGrid, ActiveFilter } from './components/EmptyState';
 import { STORE_PHONE_INTL } from './utils/jordanLocations';
@@ -26,8 +27,9 @@ import { RecentlyViewed } from './components/RecentlyViewed';
 import { OrderTrackingModal } from './components/OrderTrackingModal';
 import { FAQPage } from './components/FAQPage'; //استيراد صفحة الأسئلة الشائعة
 import { SupportChatbot } from './components/SupportChatbot';
+import { applyCategoryDefaults } from './utils/categoryDefaults.js';
 
-import { collection, onSnapshot, getDocs, setDoc, doc } from 'firebase/firestore';
+import { collection, onSnapshot, setDoc, doc } from 'firebase/firestore';
 import { db, testFirestoreConnection } from './firebase';
 
 const AdminDashboard = lazy(() =>
@@ -107,7 +109,7 @@ export default function App() {
       snapshot.forEach((doc) => {
         cats.push({ ...doc.data(), id: doc.id } as Category);
       });
-      setCategories(cats.filter(c => c.isActive).sort((a, b) => (a.order || 0) - (b.order || 0)));
+      setCategories(applyCategoryDefaults(cats, defaultCategories));
     });
 
     return () => {
@@ -124,47 +126,6 @@ export default function App() {
     if (!productsLoaded || products.length === 0 || cart.length === 0) return;
     setCart((prev) => refreshCartData(prev, products));
   }, [products, productsLoaded]);
-
-  useEffect(() => {
-    const seedCategories = async () => {
-      try {
-        const snapshot = await getDocs(collection(db, 'categories'));
-        
-        const defaultCategories = [
-          { id: 'tables', name: 'طاولات', image: 'https://i.postimg.cc/nLGkrKg6/Designer-(3).png', bannerImage: 'https://i.postimg.cc/nLGkrKg6/Designer-(3).png', mobileBannerImage: 'https://i.postimg.cc/nLGkrKg6/Designer-(3).png', title: 'طاولات عصرية تجمع بين الأناقة والعملية', description: 'اكتشف تشكيلتنا المميزة من الطاولات المصممة لتناسب كافة زوايا منزلك. تصاميم فاخرة، خامات متينة، وأسعار منافسة مع خدمة المعاينة عند الاستلام والتوصيل لكل المحافظات', buttonText: 'استكشف طاولات العرض الآن', badgeText: 'يوجد معاينة عند وصول الطلب', isActive: true, order: 1 },
-          { id: 'shoes', name: 'أحذية', image: 'https://i.postimg.cc/Ls3T5kwz/Designer-(1).png', bannerImage: 'https://i.postimg.cc/Ls3T5kwz/Designer-(1).png', mobileBannerImage: 'https://i.postimg.cc/Ls3T5kwz/Designer-(1).png', title: 'أحدث صيحات الأحذية', description: 'خامات عالية الجودة وتصاميم عصرية تناسب كل الأذواق. راحة وتميز في كل خطوة.', buttonText: 'استكشف الأحذية الآن', badgeText: 'خامات أصلية', isActive: true, order: 2 },
-          { id: 'perfumes', name: 'عطور', image: 'https://i.postimg.cc/R0LRh1yY/Designer.png', bannerImage: 'https://i.postimg.cc/R0LRh1yY/Designer.png', mobileBannerImage: 'https://i.postimg.cc/R0LRh1yY/Designer.png', title: 'عطور تدوم طويلاً', description: 'عطور فاخرة بتركيزات عالية تناسب جميع المناسبات. عبق يبقى معك طوال اليوم.', buttonText: 'استكشف العطور الآن', badgeText: 'عطور فاخرة', isActive: true, order: 3 },
-          { id: 'ramadan', name: 'زينة رمضان', image: 'https://i.postimg.cc/vmtzT7CF/Designer-(2).png', bannerImage: 'https://i.postimg.cc/vmtzT7CF/Designer-(2).png', mobileBannerImage: 'https://i.postimg.cc/vmtzT7CF/Designer-(2).png', title: 'زينة رمضان.. أضف البهجة لبيتك', description: 'فوانيس وزينة رمضانية مميزة لاستقبال الشهر الفضيل بأجواء روحانية ومبهجة.', buttonText: 'استكشف زينة رمضان', badgeText: 'أجواء رمضانية', isActive: true, order: 4 }
-        ];
-
-        if (snapshot.empty) {
-          for (const defaultCat of defaultCategories) {
-            await setDoc(doc(db, 'categories', defaultCat.id), defaultCat);
-          }
-          return;
-        }
-
-        for (const defaultCat of defaultCategories) {
-          const existingDoc = snapshot.docs.find((d) => d.id === defaultCat.id);
-          if (!existingDoc) continue;
-
-          const currentData = existingDoc.data();
-          const missingDefaults = Object.fromEntries(
-            Object.entries(defaultCat).filter(([key]) =>
-              currentData[key] === undefined
-            )
-          );
-          if (Object.keys(missingDefaults).length > 0) {
-            await setDoc(doc(db, 'categories', defaultCat.id), missingDefaults, { merge: true });
-          }
-        }
-      } catch (error) {
-        console.error('Error seeding categories:', error);
-      }
-    };
-
-    seedCategories();
-  }, []);
 
   useEffect(() => {
     const migrateOldProducts = async () => {
